@@ -1,0 +1,651 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>SkinLens — AI Skin Analysis</title>
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,500;1,400&family=DM+Sans:opsz,wght@9..40,300;9..40,400;9..40,500&display=swap" rel="stylesheet" />
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+:root {
+  --gold:     #c9a96e;
+  --gold-d:   #a8864d;
+  --gold-glow:rgba(201,169,110,0.15);
+  --bg:       #080810;
+  --s1:       #0f0f18;
+  --s2:       #16161f;
+  --s3:       #1e1e2a;
+  --b1:       #252535;
+  --b2:       #32324a;
+  --text:     #ece8e0;
+  --muted:    #8888a0;
+  --faint:    #404058;
+  --red:      #e8796a;
+  --green:    #72c48a;
+  --radius:   16px;
+}
+
+body {
+  font-family: 'DM Sans', sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  min-height: 100vh;
+  overflow-x: hidden;
+}
+
+body::before {
+  content: '';
+  position: fixed; inset: 0;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.03'/%3E%3C/svg%3E");
+  pointer-events: none; z-index: 0; opacity: 0.4;
+}
+
+/* ── HEADER ── */
+header {
+  text-align: center;
+  padding: 3rem 1rem 2rem;
+  position: relative; z-index: 1;
+}
+.logo-wrap { display: inline-flex; align-items: center; gap: 10px; margin-bottom: 0.5rem; }
+.logo-mark {
+  width: 32px; height: 32px;
+  border: 1.5px solid var(--gold);
+  border-radius: 8px;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 16px;
+}
+.logo {
+  font-family: 'Playfair Display', serif;
+  font-size: 1.9rem;
+  letter-spacing: -0.02em;
+  color: var(--text);
+}
+.logo span { color: var(--gold); font-style: italic; }
+.tagline {
+  font-size: 0.7rem;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--faint);
+}
+.header-line {
+  width: 1px; height: 32px;
+  background: linear-gradient(to bottom, transparent, var(--b1), transparent);
+  margin: 1.5rem auto 0;
+}
+
+/* ── LAYOUT ── */
+.layout {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1.25rem;
+  max-width: 980px;
+  margin: 0 auto;
+  padding: 0 1.25rem 4rem;
+  position: relative; z-index: 1;
+}
+
+/* ── LEFT PANEL ── */
+.left { display: flex; flex-direction: column; gap: 1rem; }
+
+.cam-wrap {
+  position: relative;
+  border-radius: 20px;
+  overflow: hidden;
+  background: #06060e;
+  aspect-ratio: 4/3;
+  border: 1px solid var(--b1);
+  box-shadow: 0 0 0 1px rgba(255,255,255,0.03) inset;
+}
+#video {
+  width: 100%; height: 100%;
+  object-fit: cover;
+  display: block;
+  transform: scaleX(-1);
+}
+
+.cam-wrap::before, .cam-wrap::after,
+.cam-corner-br, .cam-corner-bl {
+  content: '';
+  position: absolute;
+  width: 18px; height: 18px;
+  z-index: 3; pointer-events: none;
+}
+.cam-wrap::before { top: 10px; left: 10px; border-top: 1.5px solid var(--gold); border-left: 1.5px solid var(--gold); border-radius: 3px 0 0 0; }
+.cam-wrap::after  { top: 10px; right: 10px; border-top: 1.5px solid var(--gold); border-right: 1.5px solid var(--gold); border-radius: 0 3px 0 0; }
+.cam-corner-br { bottom: 10px; right: 10px; border-bottom: 1.5px solid var(--gold); border-right: 1.5px solid var(--gold); border-radius: 0 0 3px 0; }
+.cam-corner-bl { bottom: 10px; left: 10px; border-bottom: 1.5px solid var(--gold); border-left: 1.5px solid var(--gold); border-radius: 0 0 0 3px; }
+
+.face-oval {
+  position: absolute; inset: 0; z-index: 2;
+  display: flex; align-items: center; justify-content: center;
+  pointer-events: none;
+}
+.face-oval svg { width: 54%; opacity: 0.4; transition: opacity 0.4s; }
+.cam-wrap.scanning .face-oval svg { opacity: 1; }
+
+.scan-beam {
+  position: absolute; left: 0; right: 0; height: 3px; z-index: 4;
+  background: linear-gradient(90deg, transparent, var(--gold), transparent);
+  top: 0; display: none; opacity: 0;
+}
+.cam-wrap.scanning .scan-beam {
+  display: block;
+  animation: beam 2s ease-in-out infinite;
+}
+@keyframes beam {
+  0%   { top: 8%; opacity: 0; }
+  8%   { opacity: 0.9; }
+  92%  { opacity: 0.9; }
+  100% { top: 92%; opacity: 0; }
+}
+
+.cam-vignette {
+  position: absolute; inset: 0; z-index: 1; pointer-events: none;
+  background: radial-gradient(ellipse at center, transparent 55%, rgba(6,6,14,0.7) 100%);
+}
+
+.status-pill {
+  position: absolute; top: 14px; left: 14px; z-index: 5;
+  background: rgba(8,8,16,0.8);
+  border: 1px solid rgba(255,255,255,0.07);
+  border-radius: 20px; padding: 4px 12px;
+  font-size: 11px; color: var(--muted);
+  display: flex; align-items: center; gap: 7px;
+  backdrop-filter: blur(8px);
+  transition: all 0.3s;
+}
+.dot {
+  width: 6px; height: 6px; border-radius: 50%;
+  background: var(--faint); flex-shrink: 0;
+  transition: background 0.3s;
+}
+.dot.live  { background: #4ade80; animation: pulse 2s infinite; }
+.dot.scan  { background: var(--gold); animation: pulse 0.45s infinite; }
+.dot.err   { background: var(--red); }
+@keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.2} }
+
+.scan-count {
+  position: absolute; bottom: 14px; right: 14px; z-index: 5;
+  background: rgba(8,8,16,0.7);
+  border: 1px solid rgba(255,255,255,0.06);
+  border-radius: 12px; padding: 3px 10px;
+  font-size: 11px; color: var(--faint);
+  backdrop-filter: blur(6px);
+}
+
+.analyse-btn {
+  position: relative; overflow: hidden;
+  width: 100%; padding: 1rem;
+  border-radius: 14px; border: none; cursor: pointer;
+  font-family: 'DM Sans', sans-serif;
+  font-size: 0.95rem; font-weight: 500;
+  letter-spacing: 0.03em;
+  background: var(--gold);
+  color: #07070f;
+  transition: all 0.2s;
+}
+.analyse-btn::before {
+  content: '';
+  position: absolute; inset: 0;
+  background: linear-gradient(135deg, rgba(255,255,255,0.15) 0%, transparent 60%);
+  pointer-events: none;
+}
+.analyse-btn:hover:not(:disabled) { background: #d4b47a; transform: translateY(-2px); box-shadow: 0 8px 24px rgba(201,169,110,0.25); }
+.analyse-btn:active:not(:disabled) { transform: translateY(0); box-shadow: none; }
+.analyse-btn:disabled { background: var(--s3); color: var(--faint); cursor: not-allowed; box-shadow: none; transform: none; }
+
+.tips {
+  background: var(--s1);
+  border: 1px solid var(--b1);
+  border-radius: 14px; padding: 1rem 1.1rem;
+  display: flex; gap: 10px; align-items: flex-start;
+}
+.tips-icon { font-size: 14px; flex-shrink: 0; margin-top: 1px; opacity: 0.6; }
+.tips p { font-size: 12px; color: var(--faint); line-height: 1.7; }
+.tips strong { color: var(--muted); font-weight: 500; }
+
+.powered {
+  display: flex; align-items: center; justify-content: center; gap: 8px;
+  font-size: 11px; color: var(--faint);
+  padding: 0.5rem;
+}
+.powered span { width: 1px; height: 10px; background: var(--b1); }
+
+/* ── RIGHT PANEL ── */
+.right {
+  display: flex; flex-direction: column; gap: 1rem;
+  overflow-y: auto; max-height: 80vh;
+  scrollbar-width: thin; scrollbar-color: var(--b1) transparent;
+}
+
+.score-card {
+  overflow: visible !important;
+}
+
+.empty {
+  flex: 1; display: flex; flex-direction: column;
+  align-items: center; justify-content: center;
+  text-align: center; gap: 1.2rem;
+  padding: 3rem 2rem;
+  border: 1px dashed var(--b1);
+  border-radius: 20px; min-height: 380px;
+}
+.empty-glyph {
+  font-family: 'Playfair Display', serif;
+  font-style: italic;
+  font-size: 3rem; color: var(--b2); line-height: 1;
+}
+.empty h3 {
+  font-family: 'Playfair Display', serif;
+  font-size: 1.15rem; color: var(--faint); font-weight: 400;
+}
+.empty p { font-size: 12.5px; color: var(--faint); line-height: 1.7; max-width: 200px; }
+
+.skel {
+  background: var(--s1); border-radius: var(--radius);
+  animation: sk 1.6s ease-in-out infinite;
+}
+@keyframes sk { 0%,100%{opacity:0.25} 60%{opacity:0.6} }
+
+.slabel {
+  font-size: 10px; text-transform: uppercase;
+  letter-spacing: 0.14em; color: var(--faint);
+  margin-bottom: 0.7rem;
+}
+
+/* ── SCORE CARD ── */
+.score-card {
+  background: var(--s1); border: 1px solid var(--b1);
+  border-radius: 20px; padding: 1.4rem 1.5rem;
+  position: relative; overflow: visible;
+}
+.score-card::before {
+  content: '';
+  position: absolute; top: -40px; right: -40px;
+  width: 120px; height: 120px;
+  background: radial-gradient(circle, var(--gold-glow), transparent 70%);
+  pointer-events: none;
+}
+.score-row { display: flex; align-items: flex-start; justify-content: space-between; margin-bottom: 1.1rem; }
+.score-left label { font-size: 10px; text-transform: uppercase; letter-spacing: 0.12em; color: var(--faint); display: block; margin-bottom: 4px; }
+.score-num {
+  font-family: 'Playfair Display', serif;
+  font-size: 3.2rem; line-height: 1; color: var(--gold);
+  letter-spacing: -0.03em;
+}
+.score-num sub { font-size: 1rem; color: var(--faint); vertical-align: baseline; font-family: 'DM Sans', sans-serif; }
+.score-type { font-size: 12px; color: var(--muted); margin-top: 5px; }
+
+.score-bar-wrap { margin: 0.9rem 0 1rem; }
+.score-bar-track {
+  height: 4px; background: var(--s3); border-radius: 2px; overflow: hidden;
+}
+.score-bar-fill {
+  height: 100%; border-radius: 2px;
+  background: linear-gradient(90deg, var(--gold-d), var(--gold));
+  transition: width 1s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.score-right { text-align: right; }
+.score-right label { font-size: 10px; text-transform: uppercase; letter-spacing: 0.1em; color: var(--faint); display: block; margin-bottom: 4px; }
+.score-right .big { font-family: 'Playfair Display', serif; font-size: 2rem; color: var(--text); }
+
+.tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.tag {
+  font-size: 11px; padding: 3px 12px; border-radius: 20px;
+  background: var(--s2); border: 1px solid var(--b1); color: var(--muted);
+}
+.tag.high   { background: #1f1012; border-color: #4a2428; color: #e87c80; }
+.tag.medium { background: #18150a; border-color: #3d3018; color: var(--gold); }
+.tag.low    { background: var(--s2); border-color: var(--b1); color: var(--muted); }
+
+.analysis-block {
+  background: var(--s1); border: 1px solid var(--b1);
+  border-radius: var(--radius); padding: 1.25rem 1.35rem;
+}
+.analysis-block p { font-size: 13px; color: var(--muted); line-height: 1.75; }
+.tip-row {
+  margin-top: 0.9rem; padding-top: 0.9rem;
+  border-top: 1px solid var(--b1);
+  display: flex; gap: 10px; align-items: flex-start;
+}
+.tip-icon { font-size: 14px; flex-shrink: 0; }
+.tip-row p { font-size: 12px; color: var(--gold); line-height: 1.65; }
+
+.product-card {
+  background: var(--s1); border: 1px solid var(--b1);
+  border-radius: var(--radius); padding: 1rem 1.1rem;
+  display: flex; gap: 1rem;
+  transition: border-color 0.2s, background 0.2s;
+  margin-bottom: 0.75rem;
+}
+.product-card:hover { border-color: var(--b2); background: var(--s2); }
+.p-emoji {
+  width: 48px; height: 48px; flex-shrink: 0;
+  border-radius: 12px; background: var(--s3);
+  border: 1px solid var(--b1);
+  display: flex; align-items: center; justify-content: center;
+  font-size: 22px;
+}
+.p-body { flex: 1; min-width: 0; }
+.p-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 3px; }
+.p-brand { font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--faint); }
+.p-name { font-size: 13px; color: #d8d4cc; font-weight: 500; line-height: 1.3; }
+.p-why { font-size: 11.5px; color: var(--faint); line-height: 1.55; margin-top: 3px; }
+.p-foot { display: flex; align-items: center; justify-content: space-between; margin-top: 8px; }
+.p-price { font-size: 13px; color: var(--gold); font-weight: 500; }
+.nykaa-btn {
+  font-size: 11px; color: var(--muted);
+  border: 1px solid var(--b1); border-radius: 8px;
+  padding: 3px 10px; text-decoration: none;
+  transition: all 0.15s; white-space: nowrap;
+}
+.nykaa-btn:hover { color: var(--gold); border-color: var(--gold-d); }
+.badge {
+  font-size: 10px; padding: 2px 9px; border-radius: 10px; font-weight: 500; white-space: nowrap;
+}
+.badge-top    { background: #18150a; color: var(--gold); border: 1px solid #3d3018; }
+.badge-budget { background: #0d1810; color: var(--green); border: 1px solid #1c3820; }
+
+.rescan-btn {
+  width: 100%; padding: 0.8rem;
+  background: transparent; border: 1px solid var(--b1);
+  border-radius: 12px; color: var(--faint);
+  font-family: 'DM Sans', sans-serif; font-size: 13px;
+  cursor: pointer; transition: all 0.18s;
+  letter-spacing: 0.02em;
+}
+.rescan-btn:hover { border-color: var(--b2); color: var(--muted); }
+
+.err-card {
+  background: #130a0a; border: 1px solid #4a2020;
+  border-radius: var(--radius); padding: 1.1rem 1.2rem;
+}
+.err-card p { font-size: 13px; color: var(--red); line-height: 1.65; }
+
+@media (max-width: 650px) {
+  .layout { grid-template-columns: 1fr; }
+  .right { max-height: none; }
+  header { padding: 2rem 1rem 1.5rem; }
+}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo-wrap">
+    <div class="logo-mark">✦</div>
+    <div class="logo">skin<span>lens</span></div>
+  </div>
+  <div class="tagline">AI-powered skin analysis &nbsp;·&nbsp; personalised care</div>
+  <div class="header-line"></div>
+</header>
+
+<div class="layout">
+
+  <!-- LEFT: Camera -->
+  <div class="left">
+    <div class="cam-wrap" id="camWrap">
+      <video id="video" autoplay playsinline muted></video>
+      <div class="cam-corner-br"></div>
+      <div class="cam-corner-bl"></div>
+      <div class="face-oval">
+        <svg viewBox="0 0 100 130" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <ellipse cx="50" cy="65" rx="42" ry="58"
+            stroke="#c9a96e" stroke-width="1" stroke-dasharray="4 3"
+            stroke-linecap="round"/>
+        </svg>
+      </div>
+      <div class="cam-vignette"></div>
+      <div class="scan-beam"></div>
+      <div class="status-pill">
+        <div class="dot" id="dot"></div>
+        <span id="statusTxt">Starting…</span>
+      </div>
+      <div class="scan-count" id="scanCount" style="display:none">
+        Scan <span id="scanNum">0</span>
+      </div>
+    </div>
+
+    <button class="analyse-btn" id="scanBtn" disabled onclick="startScan()">
+      Analyse My Skin
+    </button>
+
+    <div class="tips">
+      <div class="tips-icon">◎</div>
+      <p><strong>Best results:</strong> Face camera directly in good natural light. Remove glasses. Minimal makeup for accuracy.</p>
+    </div>
+
+    <div class="powered">
+      <span style="color:var(--faint);font-size:11px;">Powered by</span>
+      <span></span>
+      <span style="color:var(--muted);font-size:11px;">Gemini Vision</span>
+      <span></span>
+      <span style="color:var(--faint);font-size:11px;">Node.js</span>
+    </div>
+  </div>
+
+  <!-- RIGHT: Results -->
+  <div class="right" id="results">
+    <div class="empty">
+      <div class="empty-glyph">✦</div>
+      <h3>Ready when you are</h3>
+      <p>Position your face in the oval guide and tap Analyse My Skin.</p>
+    </div>
+  </div>
+
+</div>
+
+<script>
+/* ── PRODUCT DATABASE ── */
+const DB = [
+  { id:1,  brand:"Minimalist",    name:"2% Salicylic Acid Serum",           emoji:"🧪", why:"Unclogs pores, reduces acne bacteria",                price:"₹599",   concerns:["acne","pores","oily"],              badge:"top"    },
+  { id:2,  brand:"Dot & Key",     name:"Watermelon Cooling Moisturiser",     emoji:"🍉", why:"Lightweight hydration, controls oil",                 price:"₹445",   concerns:["oily","combination"],               badge:"top"    },
+  { id:3,  brand:"Plum",          name:"3% Niacinamide Toner",               emoji:"💧", why:"Minimises pores, regulates sebum",                   price:"₹349",   concerns:["pores","oily","combination"],        badge:"budget" },
+  { id:4,  brand:"Innisfree",     name:"Green Tea Seed Serum",               emoji:"🍵", why:"Deep hydration and antioxidants for dry skin",       price:"₹1,750", concerns:["dry","dehydrated"],                  badge:"top"    },
+  { id:5,  brand:"Minimalist",    name:"10% Vitamin C Serum",                emoji:"🍊", why:"Brightens dark spots, evens skin tone",              price:"₹699",   concerns:["pigmentation","dull","dark spots"],  badge:"top"    },
+  { id:6,  brand:"Cetaphil",      name:"Moisturising Lotion",                emoji:"🤍", why:"Gentle barrier repair for reactive skin",            price:"₹499",   concerns:["sensitive","dry","redness"],         badge:"top"    },
+  { id:7,  brand:"Kiehl's",       name:"Ultra Facial Cream SPF 30",          emoji:"☀️", why:"Daily UV shield, prevents further pigmentation",     price:"₹2,800", concerns:["sun damage","pigmentation"],         badge:"top"    },
+  { id:8,  brand:"Lakme",         name:"Absolute Radiance Serum",            emoji:"✨", why:"Targets dullness with Vitamin B3 complex",          price:"₹425",   concerns:["dull","uneven tone"],                badge:"budget" },
+  { id:9,  brand:"The Derma Co.", name:"1% Retinol Night Serum",             emoji:"🌙", why:"Reduces fine lines, improves cell turnover",        price:"₹899",   concerns:["aging","fine lines","wrinkles"],     badge:"top"    },
+  { id:10, brand:"Neutrogena",    name:"Hydro Boost Water Gel",              emoji:"💎", why:"Hyaluronic acid deeply plumps dehydrated skin",     price:"₹850",   concerns:["dehydrated","dry","combination"],    badge:"top"    },
+  { id:11, brand:"Mamaearth",     name:"Ubtan Face Wash",                    emoji:"🌿", why:"Natural exfoliation for dull, textured skin",       price:"₹249",   concerns:["dull","texture","dead skin"],        badge:"budget" },
+  { id:12, brand:"Biotique",      name:"Bio Dandelion Ageless Serum",        emoji:"🌼", why:"Ayurvedic formula for hyperpigmentation",           price:"₹299",   concerns:["pigmentation","dark spots"],         badge:"budget" },
+  { id:13, brand:"WOW Skin Sci.", name:"Aloe Vera Gel",                      emoji:"🌱", why:"Soothes redness, calms irritated sensitive skin",   price:"₹199",   concerns:["sensitive","redness","acne"],        badge:"budget" },
+  { id:14, brand:"Re'equil",      name:"Oil Free Moisturiser SPF 30",        emoji:"🛡️", why:"Matte SPF finish ideal for acne-prone oily skin",  price:"₹595",   concerns:["acne","oily","combination"],         badge:"top"    },
+  { id:15, brand:"Pilgrim",       name:"6% AHA + 2% BHA Exfoliating Serum", emoji:"⚗️", why:"Smooths texture, clears bumps and congestion",     price:"₹699",   concerns:["texture","pores","acne","dull"],     badge:"top"    },
+];
+
+function getProducts(keywords) {
+  keywords = (keywords || []).map(k => k.toLowerCase());
+  const scored = DB.map(p => {
+    let s = 0;
+    keywords.forEach(kw => {
+      if (p.concerns.some(c => c.includes(kw) || kw.includes(c))) s += 2;
+    });
+    if (p.badge === 'top') s += 1;
+    return { ...p, score: s };
+  });
+  scored.sort((a, b) => b.score - a.score);
+  return scored.slice(0, 3);
+}
+
+/* ── STATE ── */
+let scanning = false;
+let scanCount = 0;
+
+/* ── CAMERA ── */
+async function initCamera() {
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } },
+      audio: false
+    });
+    const v = document.getElementById('video');
+    v.srcObject = stream;
+    v.onloadedmetadata = () => { setStatus('live', 'Live'); checkReady(); };
+  } catch (e) {
+    setStatus('err', 'Camera blocked');
+    showPanel(`<div class="err-card"><p>⚠️ Camera access denied. Click the 🔒 icon in your browser address bar → allow camera → reload.</p></div>`);
+  }
+}
+
+function setStatus(type, text) {
+  document.getElementById('dot').className = 'dot' + (type ? ' ' + type : '');
+  document.getElementById('statusTxt').textContent = text;
+}
+
+function checkReady() {
+  const v = document.getElementById('video');
+  document.getElementById('scanBtn').disabled = !(v.srcObject && v.readyState >= 1);
+}
+
+function captureFrame() {
+  const v = document.getElementById('video');
+  const c = document.createElement('canvas');
+  c.width = v.videoWidth || 640;
+  c.height = v.videoHeight || 480;
+  c.getContext('2d').drawImage(v, 0, 0);
+  return c.toDataURL('image/jpeg', 0.85).split(',')[1];
+}
+
+/* ── SCAN ── */
+async function startScan() {
+  if (scanning) return;
+  scanning = true;
+
+  document.getElementById('scanBtn').disabled = true;
+  document.getElementById('camWrap').classList.add('scanning');
+  setStatus('scan', 'Analysing…');
+  showLoading();
+
+  const imageB64 = captureFrame();
+
+  try {
+    const resp = await fetch('/api/analyse', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ imageB64 })
+    });
+
+    const data = await resp.json();
+    console.log('API result:', JSON.stringify(data));
+    if (!resp.ok) throw new Error(data.error || `Error ${resp.status}`);
+    showResults(data);
+
+    scanCount++;
+    const sc = document.getElementById('scanCount');
+    sc.style.display = 'block';
+    document.getElementById('scanNum').textContent = scanCount;
+
+  } catch (e) {
+    showPanel(`<div class="err-card"><p>⚠️ ${e.message || 'Analysis failed. Please try again.'}</p></div>`);
+    document.getElementById('scanBtn').disabled = false;
+  }
+
+  document.getElementById('camWrap').classList.remove('scanning');
+  setStatus('live', 'Live');
+  scanning = false;
+}
+
+/* ── UI ── */
+function showPanel(html) { document.getElementById('results').innerHTML = html; }
+
+function showLoading() {
+  showPanel(`
+    <div class="skel" style="height:130px"></div>
+    <div class="skel" style="height:95px"></div>
+    <div class="skel" style="height:80px;margin-top:4px"></div>
+    <div class="skel" style="height:80px"></div>
+    <div class="skel" style="height:80px"></div>
+  `);
+}
+
+function showResults(r) {
+  const score = parseInt(r.score) || 0;
+  const concerns = r.concerns || [];
+  const products = getProducts(r.keywords || []);
+  const pct = Math.max(0, Math.min(100, score));
+
+  const tagsHtml = concerns.map(c =>
+    `<span class="tag ${c.severity || ''}">${c.label}</span>`
+  ).join('') || '<span class="tag">No concerns detected</span>';
+
+  const prodsHtml = products.map(p => `
+    <div class="product-card">
+      <div class="p-emoji">${p.emoji}</div>
+      <div class="p-body">
+        <div class="p-top">
+          <span class="p-brand">${p.brand}</span>
+          <span class="badge ${p.badge === 'top' ? 'badge-top' : 'badge-budget'}">${p.badge === 'top' ? '★ Top pick' : '₹ Budget'}</span>
+        </div>
+        <div class="p-name">${p.name}</div>
+        <div class="p-why">${p.why}</div>
+        <div class="p-foot">
+          <span class="p-price">${p.price}</span>
+          <a class="nykaa-btn" href="https://www.nykaa.com/search/result/?q=${encodeURIComponent(p.brand+' '+p.name)}&ptype=product" target="_blank" rel="noopener">Nykaa ↗</a>
+        </div>
+      </div>
+    </div>
+  `).join('');
+
+  showPanel(`
+    <div class="score-card">
+      <div class="score-row">
+        <div class="score-left">
+          <label>Skin Health Score</label>
+          <div class="score-num">${pct}<sub>/100</sub></div>
+          <div class="score-type">${r.skin_type || ''} Skin</div>
+        </div>
+        <div class="score-right">
+          <label>Concerns found</label>
+          <div class="big">${concerns.length}</div>
+        </div>
+      </div>
+      <div class="score-bar-wrap">
+        <div class="score-bar-track">
+          <div class="score-bar-fill" id="scoreBar" style="width:0%"></div>
+        </div>
+      </div>
+      <div class="tags">${tagsHtml}</div>
+    </div>
+
+    <div class="analysis-block">
+      <div class="slabel">Skin Analysis</div>
+      <p>${r.summary || ''}</p>
+      ${r.routine_tip ? `<div class="tip-row"><div class="tip-icon">💡</div><p>${r.routine_tip}</p></div>` : ''}
+    </div>
+
+    <div>
+      <div class="slabel">Recommended for you</div>
+      ${prodsHtml}
+    </div>
+
+    <button class="rescan-btn" onclick="resetScan()">↺ &nbsp;Scan Again</button>
+  `);
+
+  // animate score bar
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => {
+      const bar = document.getElementById('scoreBar');
+      if (bar) bar.style.width = pct + '%';
+    });
+  });
+}
+
+function resetScan() {
+  showPanel(`
+    <div class="empty">
+      <div class="empty-glyph">✦</div>
+      <h3>Ready for another scan</h3>
+      <p>Tap Analyse My Skin whenever you're ready.</p>
+    </div>
+  `);
+  document.getElementById('scanBtn').disabled = false;
+}
+
+initCamera();
+</script>
+</body>
+</html>
